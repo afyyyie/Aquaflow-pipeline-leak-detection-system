@@ -6,6 +6,8 @@ from werkzeug.security import generate_password_hash, check_password_hash
 import json
 from datetime import datetime
 from firebase_config import initialize_firebase, get_system_data, get_firebase_ref
+from database import init_db, log_leak_event, resolve_leak_event, fetch_recent_leak_logs
+from auth_jwt import create_jwt_token, jwt_required
 import os
 import threading
 import time
@@ -18,6 +20,7 @@ app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'your-secret-key-here')
 
 # Initialize Firebase
 firebase_initialized = initialize_firebase()
+init_db()
 
 # Flask-Login setup
 login_manager = LoginManager()
@@ -928,6 +931,56 @@ def assign_leak():
         'old_mechanic': old_mechanic_id,
         'new_mechanic': mechanic_id
     })
+
+    # --- RESTful API Endpoints (JWT-Protected + SQL Audit Persistence) ---
+
+@app.route('/api/v1/auth/token', methods=['POST'])
+def api_issue_token():
+    """Authenticate admin or mechanic credentials and return a JWT bearer token."""
+    data = request.get_json(silent=True) or {}
+    username = data.get('username', '')
+    password = data.get('password', '')
+
+    if username == ADMIN_CREDENTIALS['username'] and check_password_hash(ADMIN_CREDENTIALS['password'], password):
+        token = create_jwt_token(username, UserRole.ADMIN)
+        return jsonify({'access_token': token, 'token_type': 'Bearer', 'role': UserRole.ADMIN}), 200
+
+    if username in MAINTENANCE_EMPLOYEES and check_password_hash(MAINTENANCE_EMPLOYEES[username]['password'], password):
+        token = create_jwt_token(username, UserRole.MECHANIC)
+        return jsonify({'access_token': token, 'token_type': 'Bearer', 'role': UserRole.MECHANIC}), 200
+
+    return jsonify({'error': 'Invalid credentials'}), 401
+
+
+@app.route('/api/v1/leaks/history', methods=['GET'])
+@jwt_required
+def api_get_leak_history():
+    """Return persistent relational SQL leak audit logs."""
+    logs = fetch_recent_leak_logs(limit=50)
+    return jsonify({'count': len(logs), 'records': logs}), 200
+
+
+@app.route('/api/v1/leaks/report', methods=['POST'])
+@jwt_required
+def api_report_leak():
+    """Create a leak alert, auto-assign a mechanic, and persist to SQL database."""
+    data = request.get_json(silent=True) or {}
+    pipe_id = data.get('pipe_id')
+    if not pipe_id:
+        return jsonify({'error': 'pipe_id is required'}), 400
+
+    pipe_name = PIPE_NAMES.get(pipe_id, pipe_id)
+    leak_id = f"leak_{pipe_id}"
+    mechanic_id = assign_leak_to_mechanic(leak_id, pipe_name)
+    record_id = log_leak_event(leak_id, pipe_id, pipe_name, mechanic_id)
+
+    return jsonify({
+        'record_id': record_id,
+        'leak_id': leak_id,
+        'pipe_name': pipe_name,
+        'assigned_mechanic_id': mechanic_id,
+        'status': 'ACTIVE'
+    }), 201
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5050))
