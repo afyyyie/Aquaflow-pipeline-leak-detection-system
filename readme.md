@@ -1,5 +1,11 @@
 # AquaFlow – Rural Water O&M Copilot 🚰⚡
 
+## Post-SIH Engineering Upgrades (`afyyyie` Fork)
+- **Full-Stack Operator Portal (`frontend/`):** Built a strongly-typed **React + TypeScript** dashboard consuming JWT-protected REST APIs to log leak alerts and view mechanic assignments.
+- **RESTful API & JWT Security (`water-monitoring-dashboard/auth_jwt.py`):** Added stateless HS256 JWT token authentication (`/api/v1/auth/token`) and protected endpoints (`/api/v1/leaks/history`, `/api/v1/leaks/report`).
+- **Relational SQL Audit Layer (`water-monitoring-dashboard/database.py`):** Designed normalized `mechanics` and `leak_logs` tables with foreign-key constraints for persistent incident tracking.
+- **Containerization & CI/CD (`.github/workflows/ci.yml`):** Containerized the Flask service via **Docker** and automated **Pytest** unit/integration tests alongside **TypeScript + Vite** builds on every push.
+
 > Empowering Gram Panchayats with low-cost, real-time leak detection and water quality monitoring tools. (Problem Statement ID: 25241, Ministry of Jal Shakti)
 
 <p align="center">
