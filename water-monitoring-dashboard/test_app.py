@@ -71,3 +71,37 @@ def test_least_loaded_mechanic_selected():
 
     next_mechanic = get_available_mechanic()
     assert next_mechanic == "M002"
+
+def test_jwt_token_authentication_flow(client):
+    """Verify /api/v1/auth/token issues valid JWT tokens and rejects bad passwords."""
+    bad_res = client.post("/api/v1/auth/token", json={"username": "admin", "password": "wrong"})
+    assert bad_res.status_code == 401
+
+    good_res = client.post("/api/v1/auth/token", json={"username": "admin", "password": "WaterMonitor2024!"})
+    assert good_res.status_code == 200
+    token = good_res.get_json()["access_token"]
+    assert len(token.split(".")) == 3
+
+
+def test_protected_api_requires_jwt(client):
+    """Verify protected REST endpoints block requests without a valid Bearer token."""
+    res = client.get("/api/v1/leaks/history")
+    assert res.status_code == 401
+
+
+def test_report_and_persist_leak_to_sql(client):
+    """Verify reporting a leak via JWT-protected REST API persists to the SQL database."""
+    token_res = client.post("/api/v1/auth/token", json={"username": "admin", "password": "WaterMonitor2024!"})
+    token = token_res.get_json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    create_res = client.post("/api/v1/leaks/report", json={"pipe_id": "TANK-S1"}, headers=headers)
+    assert create_res.status_code == 201
+    body = create_res.get_json()
+    assert body["leak_id"] == "leak_TANK-S1"
+    assert body["assigned_mechanic_id"] in {"M001", "M002", "M003"}
+
+    history_res = client.get("/api/v1/leaks/history", headers=headers)
+    assert history_res.status_code == 200
+    assert history_res.get_json()["count"] >= 1
+
